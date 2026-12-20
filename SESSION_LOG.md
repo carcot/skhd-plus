@@ -1555,3 +1555,11 @@ Carl performed a passive live modifier test. The clean individual-key sequence s
 ## 2026-12-20 — skhd+ ownership release preparation
 
 Re-ran the complete Zig 0.16.0 test suite in a fresh isolated cache: 778/783 passed, four skipped and the same baseline Hotload.test.hotload file watching failure. Zig format and whitespace checks passed. Independent review identified no release-blocking regression in the single-keyboard owner/route path. Updated the fork's release documentation for appscope-0.2.1.2, an Apple Silicon ReleaseSafe preview. The release build is separate from the installed development grabber; the existing local keyboard installation is preserved. The fork tag distinguishes this release from upstream's 0.2.1 base version.
+
+## 2026-12-20 — Restore the YabaiSpaces prefix in Rex
+
+The Rex override intercepted the built-in Caps Lock tap and sent Escape, so YabaiSpaces never received F20. Set the Rex Caps Lock tap to F20 and the Tab tap to Escape for terminal Emacs. Preserve the Right Control and Left Control holds respectively. These tap choices supersede earlier physical test results and the starting configuration in the frozen Rex design notes.
+
+The tracked migration configuration now includes both Rex rules. Extract only the section beginning with the device declaration for the remap agent. No binary changes are needed.
+
+Before installation, the installed skhd agent parsed both the original and candidate configurations against an isolated test socket. Its 26 outgoing rules matched field for field except for the Rex taps. Caps Lock changed from HID 0x29 to 0x6F and Tab from 0x2B to 0x29. The test socket closed after reading each rule set, before the agent could enable an event tap. Physical keys were not tested.

@@ -12,14 +12,14 @@ The skhd ownership correction is implemented, installed and physically tested. A
 
 https://github.com/carcot/skhd-plus
 
-Git main, baseline e5697a1. The source correction and design documents are uncommitted. There is no initialized jj workspace. Preserve existing work. The installed grabber includes the uncommitted correction.
+The installed grabber includes the ownership correction committed in 63b25a8. The later Rex tap change requires only a configuration reload.
 
 The live configuration has 26 rules, including two built-in-keyboard Rex-specific rules, app identifier com.superlogical.rex. Carl clarified that there is one physical Control key. Caps Lock generates the other Control side.
 
 | Physical key | Rex tap | Hold / desired Emacs meaning |
 |---|---|---|
-| Caps Lock | Escape | Right Control, C- |
-| Tab | Tab | Left Control, s- |
+| Caps Lock | F20 | Right Control, C- |
+| Tab | Escape | Left Control, s- |
 | Physical Control | Native Control | Left Control, s- |
 | Left Command | Existing behavior | Meta, M- |
 | Right Command | Existing behavior | Preserve UI shortcuts |
@@ -27,9 +27,15 @@ The live configuration has 26 rules, including two built-in-keyboard Rex-specifi
 | Shift | Existing behavior | Shift, S- |
 | Fn/Globe | Existing behavior | Hyper, H- (future) |
 
-The Caps Lock tap outside Rex follows the general F20 rule. The Rex rules are eager and non-permissive.
+Tap and release Caps Lock, then press a configured letter for YabaiSpaces. YabaiSpaces consumes F20 directly. Tapping Tab sends Escape throughout Rex, including terminal Emacs. Holding either key still selects its Control side. The native Emacs and Portacle passthrough rules remain unchanged.
+
+To reproduce the remap file, copy the [tracked configuration](KARABINER_MIGRATION.skhdrc) from the device declaration onward. The first four shortcuts belong to the separate high-level service.
+
+Live remap file
 
 /Users/carlcotner/.config/skhd/remap.skhdrc
+
+Rex configuration
 
 /Users/carlcotner/.config/rex/init.lua
 
@@ -91,7 +97,7 @@ The ordinary daemon uses a manual user LaunchAgent with label com.jackielii.skhd
 
 ### Physical acceptance
 
-Carl confirmed ordinary typing. The prompted Rex reader verified Caps Lock tap as Escape, Tab tap as Tab, and plain x, each with press and release. Holding physical Control plus Tab, in both tested press/release orders, emitted exactly one Left Control press, Ctrl+x and Ctrl+y while one source remained held, a final Left Control release, and plain z. The installed ownership correction is verified for these formerly colliding sources.
+Carl confirmed ordinary typing. Before the Rex tap change, the prompted Rex reader verified Caps Lock tap as Escape, Tab tap as Tab, and plain x, each with press and release. Holding physical Control plus Tab, in both tested press/release orders, emitted exactly one Left Control press, Ctrl+x and Ctrl+y while one source remained held, a final Left Control release, and plain z. The installed ownership correction is verified for these formerly colliding sources.
 
 ## Remaining opposite-side Control anomaly
 

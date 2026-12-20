@@ -41,6 +41,13 @@ cmd - 0x2F : /Applications/YabaiSpaces.app/Contents/MacOS/YabaiIndicator space n
     permissive_hold: off
     hold_on_other_key_press: on
 }
+.remap caps_lock [device builtin] [app "com.superlogical.rex"] {
+    tap: f20
+    hold: rctrl
+    timeout: 500ms
+    permissive_hold: off
+    hold_on_other_key_press: on
+}
 .remap caps_lock [device builtin] [app "co.zeit.hyperterm"] {
     tap: f20
     hold: rctrl
@@ -109,6 +116,13 @@ cmd - 0x2F : /Applications/YabaiSpaces.app/Contents/MacOS/YabaiIndicator space n
 }
 .remap tab [device builtin] [app "com.mitchellh.ghostty"] {
     tap: tab
+    hold: lctrl
+    timeout: 500ms
+    permissive_hold: off
+    hold_on_other_key_press: on
+}
+.remap tab [device builtin] [app "com.superlogical.rex"] {
+    tap: escape
     hold: lctrl
     timeout: 500ms
     permissive_hold: off
