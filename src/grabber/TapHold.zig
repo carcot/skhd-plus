@@ -25,6 +25,7 @@
 //! synthesized HID events through the sink callback.
 
 const std = @import("std");
+const KeyOwnership = @import("KeyOwnership.zig");
 
 const log = std.log.scoped(.taphold);
 
@@ -34,6 +35,7 @@ pub const Event = struct {
     usage_page: u32,
     usage: u32,
     pressed: bool,
+    owner: KeyOwnership.Owner = .{},
 };
 
 /// What to do when a tap-hold rule commits its hold action.
@@ -103,6 +105,10 @@ rule: Rule,
 state: State = .idle,
 sink: Sink,
 sink_ctx: ?*anyopaque,
+/// Identity of the originating physical/logical source, latched through timers.
+source_owner: KeyOwnership.Owner = .{},
+/// Distinguishes independent rule slots that resolve to the same usage.
+owner_slot: usize = 0,
 /// Optional layer sink — required if rule.hold is a layer; ignored
 /// otherwise. Owner's responsibility.
 layer_sink: ?LayerSink = null,
@@ -130,7 +136,7 @@ buffer_len: usize = 0,
 /// down was emitted before the pending window — buffering the up
 /// would let the OS see the key as held for the entire pending
 /// window and autorepeat it).
-buffered_downs_storage: [max_buffered_events]u16 = undefined,
+buffered_downs_storage: [max_buffered_events]Event = undefined,
 buffered_downs_len: usize = 0,
 /// Whether any non-source key event has been seen since this rule
 /// last entered pending. Drives `retro_tap` (emit tap on release if
@@ -143,19 +149,15 @@ inline fn bufferItems(self: *Self) []Event {
     return self.buffer_storage[0..self.buffer_len];
 }
 
-inline fn bufferedDownsItems(self: *Self) []u16 {
-    return self.buffered_downs_storage[0..self.buffered_downs_len];
-}
-
 inline fn pushBuffer(self: *Self, ev: Event) error{OutOfMemory}!void {
     if (self.buffer_len >= self.buffer_storage.len) return error.OutOfMemory;
     self.buffer_storage[self.buffer_len] = ev;
     self.buffer_len += 1;
 }
 
-inline fn pushBufferedDown(self: *Self, usage: u16) error{OutOfMemory}!void {
+inline fn pushBufferedDown(self: *Self, ev: Event) error{OutOfMemory}!void {
     if (self.buffered_downs_len >= self.buffered_downs_storage.len) return error.OutOfMemory;
-    self.buffered_downs_storage[self.buffered_downs_len] = usage;
+    self.buffered_downs_storage[self.buffered_downs_len] = ev;
     self.buffered_downs_len += 1;
 }
 
@@ -186,6 +188,7 @@ pub fn feed(self: *Self, ev: Event) struct { disposition: Disposition, timer: Ti
         .idle => {
             if (is_source and ev.pressed) {
                 self.state = .pending;
+                self.source_owner = ev.owner;
                 self.other_key_seen = false;
                 return .{ .disposition = .consumed, .timer = .{ .start_in_ms = self.rule.timeout_ms } };
             }
@@ -225,7 +228,6 @@ pub fn feed(self: *Self, ev: Event) struct { disposition: Disposition, timer: Ti
             // treats a nested tap as proof of intent-to-hold (used by
             // modifier-style rules; doesn't fit layer holds well).
             if (self.isLayer() or self.rule.permissive_hold) {
-                const ev_usage16: u16 = std.math.cast(u16, ev.usage) orelse 0;
                 if (!ev.pressed) {
                     // For an UP event, only buffer if the matching
                     // DOWN was also buffered. Otherwise the down is
@@ -237,7 +239,8 @@ pub fn feed(self: *Self, ev: Event) struct { disposition: Disposition, timer: Ti
                     var down_was_buffered = false;
                     var i: usize = 0;
                     while (i < self.buffered_downs_len) : (i += 1) {
-                        if (self.buffered_downs_storage[i] == ev_usage16) {
+                        const down = self.buffered_downs_storage[i];
+                        if (down.usage_page == ev.usage_page and down.usage == ev.usage and std.meta.eql(down.owner, ev.owner)) {
                             // swap-remove
                             self.buffered_downs_len -= 1;
                             self.buffered_downs_storage[i] = self.buffered_downs_storage[self.buffered_downs_len];
@@ -256,7 +259,7 @@ pub fn feed(self: *Self, ev: Event) struct { disposition: Disposition, timer: Ti
                     return .{ .disposition = .pass, .timer = .cancel };
                 };
                 if (ev.pressed) {
-                    self.pushBufferedDown(ev_usage16) catch {};
+                    self.pushBufferedDown(ev) catch {};
                 }
                 log.debug("buffer: slot src=0x{X:0>2} +usage=0x{X:0>2} pressed={} (depth={d})", .{ self.rule.src_usage, ev.usage, ev.pressed, self.buffer_len });
                 if (self.rule.permissive_hold and !self.isLayer() and !ev.pressed) {
@@ -370,17 +373,17 @@ fn commitTap(self: *Self) void {
 }
 
 fn emitTap(self: *Self) void {
-    if (self.rule.tap_modifier_usage != 0) self.emit(self.rule.tap_modifier_usage, true);
-    self.emit(self.rule.tap_usage, true);
-    self.emit(self.rule.tap_usage, false);
-    if (self.rule.tap_modifier_usage != 0) self.emit(self.rule.tap_modifier_usage, false);
+    if (self.rule.tap_modifier_usage != 0) self.emit(self.rule.tap_modifier_usage, true, .tap_modifier);
+    self.emit(self.rule.tap_usage, true, .tap);
+    self.emit(self.rule.tap_usage, false, .tap);
+    if (self.rule.tap_modifier_usage != 0) self.emit(self.rule.tap_modifier_usage, false, .tap_modifier);
 }
 
 fn emitHoldDown(self: *Self) void {
     switch (self.rule.hold) {
         .hid_usage => |u| {
             log.debug("commit hold: src=0x{X:0>2} → hold=0x{X:0>2} down", .{ self.rule.src_usage, u });
-            self.emit(u, true);
+            self.emit(u, true, .hold);
         },
         .layer => |name| {
             log.debug("commit hold: src=0x{X:0>2} → enter layer '{s}'", .{ self.rule.src_usage, name });
@@ -397,7 +400,7 @@ fn emitHoldUp(self: *Self) void {
     switch (self.rule.hold) {
         .hid_usage => |u| {
             log.debug("commit hold: src=0x{X:0>2} → hold=0x{X:0>2} up", .{ self.rule.src_usage, u });
-            self.emit(u, false);
+            self.emit(u, false, .hold);
         },
         .layer => |name| {
             log.debug("commit hold: src=0x{X:0>2} → exit layer '{s}'", .{ self.rule.src_usage, name });
@@ -408,11 +411,15 @@ fn emitHoldUp(self: *Self) void {
     }
 }
 
-fn emit(self: *Self, usage: u16, pressed: bool) void {
+fn emit(self: *Self, usage: u16, pressed: bool, role: KeyOwnership.Role) void {
+    var owner = self.source_owner;
+    owner.role = role;
+    owner.slot_id = self.owner_slot;
     self.sink(self.sink_ctx, .{
         .usage_page = 0x07,
         .usage = usage,
         .pressed = pressed,
+        .owner = owner,
     });
 }
 
@@ -448,7 +455,7 @@ const TestSink = struct {
 };
 
 fn kbev(usage: u16, pressed: bool) Event {
-    return .{ .usage_page = 0x07, .usage = usage, .pressed = pressed };
+    return .{ .usage_page = 0x07, .usage = usage, .pressed = pressed, .owner = .{ .source_usage = usage } };
 }
 
 test "tap path: quick source up emits tap_down + tap_up" {
@@ -763,7 +770,7 @@ test "retro_tap: source held past timeout with no other key, on release emits ta
     }, TestSink.callback, &sink);
 
     _ = eng.feed(kbev(0x39, true)); // source down → pending
-    _ = eng.timerFired();             // → decided_hold, hold_down emitted
+    _ = eng.timerFired(); // → decided_hold, hold_down emitted
     try std.testing.expectEqual(@as(usize, 1), sink.out.items.len);
     try std.testing.expectEqual(@as(u32, 0xE0), sink.out.items[0].usage);
     try std.testing.expect(sink.out.items[0].pressed);
@@ -791,7 +798,7 @@ test "retro_tap: other key seen during hold suppresses retro tap on release" {
 
     _ = eng.feed(kbev(0x39, true));
     _ = eng.timerFired();
-    _ = eng.feed(kbev(0x04, true));  // 'a' down — observed during hold
+    _ = eng.feed(kbev(0x04, true)); // 'a' down — observed during hold
     _ = eng.feed(kbev(0x04, false));
     _ = eng.feed(kbev(0x39, false));
 
@@ -896,7 +903,8 @@ test "bench: pure-tap loop (modifier rule, no buffering)" {
         _ = eng.feed(kbev(0x39, true));
         _ = eng.feed(kbev(0x39, false));
     }
-    const t1 = std.Io.Clock.Timestamp.now(std.testing.io, .awake); const total_ns: u64 = @intCast(t0.durationTo(t1).raw.nanoseconds);
+    const t1 = std.Io.Clock.Timestamp.now(std.testing.io, .awake);
+    const total_ns: u64 = @intCast(t0.durationTo(t1).raw.nanoseconds);
     const events = iterations * 2;
     benchReport("pure-tap", total_ns, events);
     // Each iteration produces 2 emitted events (tap_down + tap_up).
@@ -934,7 +942,8 @@ test "bench: layer rule, fast typing burst (5 keys per hold)" {
         }
         _ = eng.feed(kbev(0x2C, false));
     }
-    const t1 = std.Io.Clock.Timestamp.now(std.testing.io, .awake); const total_ns: u64 = @intCast(t0.durationTo(t1).raw.nanoseconds);
+    const t1 = std.Io.Clock.Timestamp.now(std.testing.io, .awake);
+    const total_ns: u64 = @intCast(t0.durationTo(t1).raw.nanoseconds);
     const events = iterations * (2 + inner_keys * 2);
     benchReport("layer-roll-5keys", total_ns, events);
 }
@@ -969,7 +978,8 @@ test "bench: hold-on-other-key-press eager commit" {
         }
         _ = eng.feed(kbev(0x39, false));
     }
-    const t1 = std.Io.Clock.Timestamp.now(std.testing.io, .awake); const total_ns: u64 = @intCast(t0.durationTo(t1).raw.nanoseconds);
+    const t1 = std.Io.Clock.Timestamp.now(std.testing.io, .awake);
+    const total_ns: u64 = @intCast(t0.durationTo(t1).raw.nanoseconds);
     const events = iterations * (2 + inner_keys * 2);
     benchReport("hold-on-other-key-press", total_ns, events);
 }
@@ -1101,9 +1111,9 @@ test "multi-slot race: arbitration pushes layer before peer's permissive_hold co
     // Fast user keystroke order: space ↓, caps ↓, h ↓, h ↑, caps ↑,
     // space ↑ — all inside space's 200ms timeout window (timers
     // never fire in this test).
-    dispatch(&slot_list, kbev(0x2C, true));  // space down
-    dispatch(&slot_list, kbev(0x39, true));  // caps down
-    dispatch(&slot_list, kbev(0x0B, true));  // h down
+    dispatch(&slot_list, kbev(0x2C, true)); // space down
+    dispatch(&slot_list, kbev(0x39, true)); // caps down
+    dispatch(&slot_list, kbev(0x0B, true)); // h down
     dispatch(&slot_list, kbev(0x0B, false)); // h up   ← caps fires, arbitration kicks in
     dispatch(&slot_list, kbev(0x39, false)); // caps up
     dispatch(&slot_list, kbev(0x2C, false)); // space up
@@ -1218,7 +1228,7 @@ test "multi-slot race: arbitration replays layer-unique prefix before peer commi
     // caps ↓                ← caps now pending
     // h ↓, h ↑              ← both buffer these
     dispatch(&slot_list, kbev(0x2C, true));
-    dispatch(&slot_list, kbev(0x04, true));  // 'a' down — space-only
+    dispatch(&slot_list, kbev(0x04, true)); // 'a' down — space-only
     dispatch(&slot_list, kbev(0x04, false)); // 'a' up   — space-only
     dispatch(&slot_list, kbev(0x39, true));
     dispatch(&slot_list, kbev(0x0B, true));
@@ -1243,4 +1253,29 @@ test "multi-slot race: arbitration replays layer-unique prefix before peer commi
     try std.testing.expect(sink.out.items[3].pressed);
     try std.testing.expectEqual(@as(u32, 0x0B), sink.out.items[4].usage);
     try std.testing.expect(!sink.out.items[4].pressed);
+}
+
+test "buffered alias release preserves its physical owner" {
+    var sink = TestSink.init(std.testing.allocator);
+    defer sink.deinit();
+    var engine = init(.{ .src_usage = 0x39, .tap_usage = 0x29, .hold = .{ .hid_usage = 0xE0 }, .permissive_hold = true }, TestSink.callback, &sink);
+    engine.owner_slot = 2;
+    var source = kbev(0x39, true);
+    source.owner.device_id = 7;
+    var alias = kbev(0x04, true);
+    alias.owner = .{ .device_id = 7, .source_usage = 0x05 };
+    var unrelated_up = kbev(0x04, false);
+    unrelated_up.owner.device_id = 7;
+    _ = engine.feed(source);
+    try std.testing.expectEqual(Disposition.consumed, engine.feed(alias).disposition);
+    try std.testing.expectEqual(Disposition.pass, engine.feed(unrelated_up).disposition);
+    alias.pressed = false;
+    _ = engine.feed(alias);
+    try std.testing.expectEqual(@as(usize, 3), sink.out.items.len);
+    try std.testing.expectEqual(KeyOwnership.Owner{ .device_id = 7, .source_usage = 0x39, .slot_id = 2, .role = .hold }, sink.out.items[0].owner);
+    try std.testing.expectEqual(alias.owner, sink.out.items[1].owner);
+    try std.testing.expectEqual(alias.owner, sink.out.items[2].owner);
+    source.pressed = false;
+    _ = engine.feed(source);
+    try std.testing.expectEqual(sink.out.items[0].owner, sink.out.items[3].owner);
 }

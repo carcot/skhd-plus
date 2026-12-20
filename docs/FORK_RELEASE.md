@@ -12,7 +12,7 @@ The public repository is [`carcot/skhd-plus`](https://github.com/carcot/skhd-plu
 It is a fork of `jackielii/skhd.zig`, not the source of upstream's Homebrew
 cask. The app and command names remain `skhd` to preserve the current macOS
 permission and launchd identities. The published fork ZIP is linked from
-[the release page](https://github.com/carcot/skhd-plus/releases/tag/appscope-0.2.1.1).
+[the release page](https://github.com/carcot/skhd-plus/releases/tag/appscope-0.2.1.2).
 
 ## What the app bundle contains
 
@@ -64,6 +64,7 @@ configuration, macOS permissions, or the Karabiner DriverKit installer.
   Command, and Right Option actions after the permanent local cutover.
 - Those physical-input checks were **not** run on this ReleaseSafe bundle.
   Reboot/login, sleep/wake, and Emacs/Portacle exclusions remain unverified.
+- The modifier ownership correction was physically tested on the installed ReleaseSafe development grabber. Shared Control holds and taps work; independent Control and Fn transitions reached macOS. The new packaged release has separate build and signature verification. Rex 1.0.1 misreports the first opposite-side Control release downstream of the macOS event tap.
 - The full `zig build test` suite currently has a `Hotload.test.hotload file
   watching` failure on this machine; do not present the suite as passing.
   The release notes should record any final rerun and focused test results.

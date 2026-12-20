@@ -5,7 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased](https://github.com/carcot/skhd-plus/compare/appscope-0.2.1.1...main)
+## [Unreleased](https://github.com/carcot/skhd-plus/compare/appscope-0.2.1.2...main)
+
+## [appscope-0.2.1.2](https://github.com/carcot/skhd-plus/compare/appscope-0.2.1.1...appscope-0.2.1.2) - 2026-12-20
+
+### Fixed
+- Keep shared virtual modifiers held until their last physical or synthetic owner releases.
+- Preserve source ownership through tap/hold buffering and latch input routes through release, including F-row routing and device recognition transitions.
+- Retry keyboard seizure after device re-enumeration.
+
+### Verified
+- Physical tap and overlap tests on one built-in keyboard; correct opposite-side Control and Fn delivery to macOS.
+- Zig 0.16.0 suite: 778 passed, four skipped, one pre-existing Hotload file-watching failure. Rex standalone modifier encoding remains a terminal-side issue.
+
+## [appscope-0.2.1.1](https://github.com/carcot/skhd-plus/releases/tag/appscope-0.2.1.1)
 
 ### Added
 - Experimental exact-bundle-ID app guards for device-scoped tap/hold rules, including an app-specific `passthrough` override and one selected rule per key/device/app.

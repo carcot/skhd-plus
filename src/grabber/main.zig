@@ -24,6 +24,7 @@ const Ipc = @import("Ipc.zig");
 const ForegroundUpdate = @import("ForegroundUpdate.zig");
 const AppRuleSelector = @import("AppRuleSelector.zig");
 const KbState = @import("KbState.zig");
+const KeyOwnership = @import("KeyOwnership.zig");
 const DeviceNotify = @import("DeviceNotify.zig");
 const PowerNotify = @import("PowerNotify.zig");
 const PowerSourceNotify = @import("PowerSourceNotify.zig");
@@ -877,6 +878,7 @@ const Daemon = struct {
                     &self.layer_ctx,
                 ),
             };
+            slots[i].engine.owner_slot = i + 1;
             slots[i].engine.arbitration_hook = arbitrateHoldCommit;
             slots[i].engine.arbitration_ctx = &self.seize_ctx;
         }
@@ -945,7 +947,10 @@ const Daemon = struct {
         self.seize_ctx.latches.clear();
         self.seize_ctx.caps_remap_active = false;
         self.seize_ctx.remap_table = @splat(0);
-        // Drop any virtual keys we left held so a re-apply starts clean.
+        // Drop physical and virtual ownership after the old callbacks/timers
+        // have stopped, so a new seize cannot inherit held state.
+        self.seize_ctx.physical_routes.clear();
+        self.seize_ctx.state.clear();
         self.seize_ctx.consumer_state.clear();
         self.seize_ctx.apple_top_case_state.clear();
         self.seize_ctx.apple_keyboard_state.clear();
@@ -1642,6 +1647,8 @@ const EngineSlot = struct {
 /// a struct and pass its address as the void* context.
 const SeizeCtx = struct {
     state: KbState,
+    /// Raw input owners in the current seize generation, before remap.
+    physical_routes: KeyOwnership.InputRoutes = .{},
     /// Per-page snapshot state for the non-keyboard HID pages we
     /// forward through vhidd. Apple's built-in keyboard reports
     /// media keys (volume, brightness, play/pause, …) on these pages
@@ -1812,17 +1819,16 @@ fn arbitrateHoldCommit(ctx_ptr: ?*anyopaque, committing: *TapHold) void {
 /// Aggregates the transition into KbState and posts a vhidd report.
 fn emitToVhidd(ctx_ptr: ?*anyopaque, ev: TapHold.Event) void {
     const cx: *SeizeCtx = @ptrCast(@alignCast(ctx_ptr orelse return));
-    if (ev.usage_page != 0x07) return;
+    if (cx.vhidd_broken or ev.usage_page != 0x07) return;
     const usage16 = std.math.cast(u16, ev.usage) orelse return;
     if (usage16 < 0x04) return;
-    if (!cx.state.applyKeyboardEvent(usage16, ev.pressed)) return;
+    const changed = cx.state.applyKeyboardEvent(ev.owner, usage16, ev.pressed) catch |err| {
+        handleOwnershipError(cx, err);
+        return;
+    };
+    if (!changed) return;
 
     log.debug("emit: usage=0x{X:0>2} pressed={}", .{ usage16, ev.pressed });
-
-    // Short-circuit if a previous post already triggered recovery —
-    // the seize tear-down is scheduled on the runloop and any events
-    // already in flight would otherwise spam the log.
-    if (cx.vhidd_broken) return;
 
     const held = cx.state.compactedKeys();
     const t_pre: u64 = if (comptime profile_supported) (if (cx.profile) cx.profile_timer.read() else 0) else 0;
@@ -1839,6 +1845,11 @@ fn emitToVhidd(ctx_ptr: ?*anyopaque, ev: TapHold.Event) void {
         }
     }
     cx.forwarded += 1;
+}
+
+fn handleOwnershipError(cx: *SeizeCtx, err: anyerror) void {
+    log.err("keyboard ownership failed: {s}", .{@errorName(err)});
+    if (cx.daemon) |daemon| daemon.disableCapture();
 }
 
 fn handleVhiddPostError(cx: *SeizeCtx, err: anyerror) void {
@@ -2056,43 +2067,53 @@ fn seizeInputCallback(ctx: ?*anyopaque, ev: HidSeize.Event) void {
     // should drive our state machine.
     const raw_usage16 = std.math.cast(u16, ev.usage) orelse return;
     if (raw_usage16 < 0x04) return;
-    if (cx.scoped_rules_active and !ev.device_known) {
-        emitToVhidd(@ptrCast(cx), .{ .usage_page = 0x07, .usage = raw_usage16, .pressed = ev.pressed });
-        return;
-    }
+    const raw_owner: KeyOwnership.Owner = .{
+        .device_id = ev.device_id,
+        .source_usage = raw_usage16,
+    };
 
-    // F1..F12 on Apple's built-in keyboard need translation. Seizing
-    // the keyboard service silences the OS's apple-vendor media-key
-    // path for that device, so we have to do the F-row → media
-    // translation ourselves and post through vhidd's consumer /
-    // apple-vendor / generic-desktop reports. Mirrors Karabiner's
-    // `fn_function_keys_manipulator` default mapping.
-    //
-    // Policy follows NSGlobalDomain `com.apple.keyboard.fnState`
-    // ("Use F1, F2 … as standard function keys"), forwarded to us by
-    // the agent so we don't have to do a per-uid prefs read from a
-    // root daemon:
-    //   pref OFF (default): bare F<i> → media, fn+F<i> → literal F<i>
-    //   pref ON:            bare F<i> → literal F<i>, fn+F<i> → media
-    //
-    // We read fn-state from our own `apple_top_case_state` rather than
-    // `CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState)`
-    // because the latter is polluted by our own vhidd forwards: every
-    // fn we round-trip through vhidd is reflected back into the OS HID
-    // flags, so the query stops being a clean "is the user holding
-    // fn?" signal. The internal page-state, by contrast, only tracks
-    // events from the seized device — same source the rest of seize
-    // uses, so the F-row decision stays self-consistent.
-    if (raw_usage16 >= 0x3A and raw_usage16 <= 0x45) {
-        const fn_held = blk: for (cx.apple_top_case_state.keys) |k| {
-            if (k == 0x03) break :blk true;
-        } else false;
-        const want_media = if (cx.fkeys_as_standard) fn_held else !fn_held;
-        if (want_media) {
-            translateFRow(cx, raw_usage16, ev.pressed);
+    // Seizing the keyboard silences Apple's separate F-row media path.
+    // Choose literal F-key versus media once at down, preserving the
+    // matching release even if Fn or the device lookup changes meanwhile.
+    const fn_held = std.mem.indexOfScalar(u16, &cx.apple_top_case_state.keys, 0x03) != null;
+    const want_media = if (cx.fkeys_as_standard) fn_held else !fn_held;
+    const requested: KeyOwnership.InputRoutes.Route = if (cx.scoped_rules_active and !ev.device_known)
+        .passthrough
+    else if (raw_usage16 >= 0x3A and raw_usage16 <= 0x45 and want_media)
+        .media
+    else
+        .keyboard;
+    const input_route = (cx.physical_routes.select(raw_owner, requested, ev.pressed) catch |err| {
+        handleOwnershipError(cx, err);
+        return;
+    }) orelse return;
+    switch (input_route) {
+        .passthrough => {
+            const owner = (cx.physical_routes.passthrough.routeInput(raw_owner, raw_usage16, ev.pressed, false) catch |err| {
+                handleOwnershipError(cx, err);
+                return;
+            }) orelse return;
+            emitToVhidd(@ptrCast(cx), .{
+                .usage_page = 0x07,
+                .usage = raw_usage16,
+                .pressed = ev.pressed,
+                .owner = owner,
+            });
             return;
-        }
-        // else fall through to keyboard-page emit (literal F-key).
+        },
+        .media => {
+            const transition = cx.physical_routes.media.apply(raw_owner, raw_usage16, ev.pressed) catch |err| {
+                handleOwnershipError(cx, err);
+                return;
+            };
+            switch (transition) {
+                .down => translateFRow(cx, raw_usage16, true),
+                .up => translateFRow(cx, raw_usage16, false),
+                else => {},
+            }
+            return;
+        },
+        .keyboard => {},
     }
 
     // Apply colon-form `.remap` rewrites BEFORE the slots see the
@@ -2105,12 +2126,6 @@ fn seizeInputCallback(ctx: ?*anyopaque, ev: HidSeize.Event) void {
             if (dst != 0) break :blk dst;
         }
         break :blk raw_usage16;
-    };
-
-    const taphold_event: TapHold.Event = .{
-        .usage_page = 0x07,
-        .usage = usage16,
-        .pressed = ev.pressed,
     };
 
     // If this event is the source of some slot's tap-hold rule,
@@ -2129,6 +2144,17 @@ fn seizeInputCallback(ctx: ?*anyopaque, ev: HidSeize.Event) void {
     const event_is_some_slot_source = blk: for (cx.slots) |*slot| {
         if (slot.engine.rule.src_usage == usage16) break :blk true;
     } else false;
+
+    const owner = (cx.physical_routes.keyboard.routeInput(raw_owner, usage16, ev.pressed, event_is_some_slot_source) catch |err| {
+        handleOwnershipError(cx, err);
+        return;
+    }) orelse return;
+    const taphold_event: TapHold.Event = .{
+        .usage_page = 0x07,
+        .usage = usage16,
+        .pressed = ev.pressed,
+        .owner = owner,
+    };
 
     var any_consumed = false;
     var scoped_route: AppRuleSelector.Route = .{ .is_source = false, .scoped_source = false, .selected = null };
@@ -2166,14 +2192,17 @@ fn seizeInputCallback(ctx: ?*anyopaque, ev: HidSeize.Event) void {
         const flags = c.CGEventSourceFlagsState(c.kCGEventSourceStateHIDSystemState);
         if ((flags & c.kCGEventFlagMaskAlphaShift) != 0) {
             log.info("caps_lock toggled by firmware — injecting vhidd toggle to flip off", .{});
-            // Apply the toggle to KbState so the next vhidd report
-            // reflects it correctly, then post.
-            _ = cx.state.applyKeyboardEvent(0x39, true);
-            cx.vhidd.postKeyboardReport(cx.state.modifiers, cx.state.compactedKeys()) catch |err| handleVhiddPostError(cx, err);
-            _ = cx.state.applyKeyboardEvent(0x39, false);
-            if (!cx.vhidd_broken) {
-                cx.vhidd.postKeyboardReport(cx.state.modifiers, cx.state.compactedKeys()) catch |err| handleVhiddPostError(cx, err);
-            }
+            // Give the correction pulse its own owner so it cannot
+            // release a physical or remapped Caps Lock owner.
+            var pulse: TapHold.Event = .{
+                .usage_page = 0x07,
+                .usage = 0x39,
+                .pressed = true,
+                .owner = .{ .source_usage = 0x39, .role = .caps_neutralizer },
+            };
+            emitToVhidd(@ptrCast(cx), pulse);
+            pulse.pressed = false;
+            emitToVhidd(@ptrCast(cx), pulse);
         }
     }
 

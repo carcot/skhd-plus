@@ -16,6 +16,7 @@
 const std = @import("std");
 
 const Vhidd = @import("Vhidd.zig");
+const KeyOwnership = @import("KeyOwnership.zig");
 
 const log = std.log.scoped(.kbstate);
 
@@ -35,21 +36,25 @@ const max_keys = 32;
 
 modifiers: Vhidd.Modifier = .{},
 keys: [max_keys]u16 = @splat(0),
+owners: KeyOwnership.Set = .{},
 
 const Self = @This();
 
-/// Apply one HID Usage Page 0x07 transition.
-///
-/// `usage` is the HID usage code (e.g. 0x04 = 'a', 0xE0 = left ctrl).
-/// `pressed` is true on keydown, false on keyup.
-///
-/// Returns true if the state changed; the caller should typically
-/// emit a fresh report whenever this returns true.
-pub fn applyKeyboardEvent(self: *Self, usage: u16, pressed: bool) bool {
-    if (modifierFor(usage)) |bit| {
-        return self.applyModifier(bit, pressed);
+/// Apply one resolved HID keyboard usage from a distinct input owner.
+/// Returns true only when the virtual report changes. Reject capacity
+/// failures before adding an owner that the report cannot represent.
+pub fn applyKeyboardEvent(self: *Self, owner: KeyOwnership.Owner, usage: u16, pressed: bool) !bool {
+    if (pressed and modifierFor(usage) == null and !self.owners.containsUsage(usage)) {
+        if (std.mem.indexOfScalar(u16, &self.keys, 0) == null) return error.KeyCapacity;
     }
-    return if (pressed) self.insertKey(usage) else self.eraseKey(usage);
+    const transition = try self.owners.apply(owner, usage, pressed);
+    const active = switch (transition) {
+        .down => true,
+        .up => false,
+        .unchanged, .acquired_shared, .released_shared => return false,
+    };
+    if (modifierFor(usage)) |bit| return self.applyModifier(bit, active);
+    return if (active) self.insertKey(usage) else self.eraseKey(usage);
 }
 
 /// Drop all held keys / modifiers (used at startup and when seize is
@@ -205,23 +210,23 @@ fn eraseFrom(arr: *[max_keys]u16, key: u16) bool {
 
 test "modifier press/release flips the bit" {
     var s: Self = .{};
-    try std.testing.expect(s.applyKeyboardEvent(0xE0, true)); // lctrl down
+    try std.testing.expect(try s.applyKeyboardEvent(.{ .source_usage = 0xE0 }, 0xE0, true)); // lctrl down
     try std.testing.expect(s.modifiers.left_control);
 
-    try std.testing.expect(s.applyKeyboardEvent(0xE0, false));
+    try std.testing.expect(try s.applyKeyboardEvent(.{ .source_usage = 0xE0 }, 0xE0, false));
     try std.testing.expect(!s.modifiers.left_control);
 }
 
 test "key insert and erase" {
     var s: Self = .{};
-    _ = s.applyKeyboardEvent(0x04, true); // 'a'
-    _ = s.applyKeyboardEvent(0x05, true); // 'b'
+    _ = try s.applyKeyboardEvent(.{ .source_usage = 0x04 }, 0x04, true); // 'a'
+    _ = try s.applyKeyboardEvent(.{ .source_usage = 0x05 }, 0x05, true); // 'b'
     const held = s.compactedKeys();
     try std.testing.expectEqual(@as(usize, 2), held.len);
     try std.testing.expectEqual(@as(u16, 0x04), held[0]);
     try std.testing.expectEqual(@as(u16, 0x05), held[1]);
 
-    _ = s.applyKeyboardEvent(0x04, false);
+    _ = try s.applyKeyboardEvent(.{ .source_usage = 0x04 }, 0x04, false);
     const held2 = s.compactedKeys();
     try std.testing.expectEqual(@as(usize, 1), held2.len);
     try std.testing.expectEqual(@as(u16, 0x05), held2[0]);
@@ -229,6 +234,115 @@ test "key insert and erase" {
 
 test "double-press is idempotent" {
     var s: Self = .{};
-    try std.testing.expect(s.applyKeyboardEvent(0x04, true));
-    try std.testing.expect(!s.applyKeyboardEvent(0x04, true));
+    try std.testing.expect(try s.applyKeyboardEvent(.{ .source_usage = 0x04 }, 0x04, true));
+    try std.testing.expect(!(try s.applyKeyboardEvent(.{ .source_usage = 0x04 }, 0x04, true)));
+}
+
+test "physical and tap-hold modifier owners survive either release order" {
+    for ([_]u16{ 0xE0, 0xE4 }) |usage| {
+        for ([_]bool{ false, true }) |physical_first| {
+            var state: Self = .{};
+            const physical: KeyOwnership.Owner = .{ .device_id = 1, .source_usage = usage };
+            const hold: KeyOwnership.Owner = .{ .device_id = 1, .source_usage = 0x39, .role = .hold };
+            const first = if (physical_first) physical else hold;
+            const last = if (physical_first) hold else physical;
+            try std.testing.expect(try state.applyKeyboardEvent(first, usage, true));
+            try std.testing.expect(!(try state.applyKeyboardEvent(last, usage, true)));
+            try std.testing.expect(!(try state.applyKeyboardEvent(first, usage, false)));
+            try std.testing.expect(if (usage == 0xE0) state.modifiers.left_control else state.modifiers.right_control);
+            try std.testing.expect(try state.applyKeyboardEvent(last, usage, false));
+            try std.testing.expectEqual(@as(u8, 0), @as(u8, @bitCast(state.modifiers)));
+        }
+    }
+}
+
+test "distinct synthetic owners and tap modifier do not release a physical key" {
+    var state: Self = .{};
+    const physical: KeyOwnership.Owner = .{ .source_usage = 0xE0 };
+    const caps: KeyOwnership.Owner = .{ .source_usage = 0x39, .slot_id = 1, .role = .hold };
+    const tab: KeyOwnership.Owner = .{ .source_usage = 0x2b, .slot_id = 2, .role = .hold };
+    const tap_modifier: KeyOwnership.Owner = .{ .source_usage = 0xe7, .slot_id = 3, .role = .tap_modifier };
+    try std.testing.expect(try state.applyKeyboardEvent(physical, 0xE0, true));
+    for ([_]KeyOwnership.Owner{ caps, tab, tap_modifier }) |owner| {
+        try std.testing.expect(!(try state.applyKeyboardEvent(owner, 0xE0, true)));
+    }
+    for ([_]KeyOwnership.Owner{ tab, tap_modifier, caps }) |owner| {
+        try std.testing.expect(!(try state.applyKeyboardEvent(owner, 0xE0, false)));
+        try std.testing.expect(state.modifiers.left_control);
+    }
+    try std.testing.expect(try state.applyKeyboardEvent(physical, 0xE0, false));
+}
+
+test "ordinary key aliases and capacity failures retain report ownership" {
+    var state: Self = .{};
+    const a: KeyOwnership.Owner = .{ .device_id = 1, .source_usage = 4 };
+    const b: KeyOwnership.Owner = .{ .device_id = 2, .source_usage = 9, .role = .tap };
+    try std.testing.expect(try state.applyKeyboardEvent(a, 4, true));
+    try std.testing.expect(!(try state.applyKeyboardEvent(b, 4, true)));
+    try std.testing.expect(!(try state.applyKeyboardEvent(a, 4, false)));
+    try std.testing.expectEqualSlices(u16, &.{4}, state.compactedKeys());
+    try std.testing.expect(try state.applyKeyboardEvent(b, 4, false));
+    for (4..4 + max_keys) |usage| {
+        const key: u16 = @intCast(usage);
+        try std.testing.expect(try state.applyKeyboardEvent(.{ .source_usage = key }, key, true));
+    }
+    try std.testing.expectError(error.KeyCapacity, state.applyKeyboardEvent(.{ .source_usage = 100 }, 100, true));
+    try std.testing.expectEqual(max_keys, state.owners.len);
+    try std.testing.expect(try state.applyKeyboardEvent(.{ .source_usage = 4 }, 4, false));
+    try std.testing.expect(try state.applyKeyboardEvent(.{ .source_usage = 100 }, 100, true));
+    state.clear();
+    try std.testing.expectEqual(@as(usize, 0), state.owners.len);
+    try std.testing.expectEqual(@as(usize, 0), state.compactedKeys().len);
+    try std.testing.expect(!(try state.applyKeyboardEvent(.{ .source_usage = 100 }, 100, false)));
+}
+
+test "opposite Control holds independently update the virtual modifier byte" {
+    const left: KeyOwnership.Owner = .{ .source_usage = 0x2b, .role = .hold };
+    const right: KeyOwnership.Owner = .{ .source_usage = 0x39, .role = .hold };
+    for ([_]bool{ false, true }) |release_right_first| {
+        var state: Self = .{};
+        try std.testing.expect(try state.applyKeyboardEvent(left, 0xe0, true));
+        try std.testing.expect(try state.applyKeyboardEvent(right, 0xe4, true));
+        try std.testing.expectEqual(@as(u8, 0x11), @as(u8, @bitCast(state.modifiers)));
+        if (release_right_first) {
+            try std.testing.expect(try state.applyKeyboardEvent(right, 0xe4, false));
+            try std.testing.expectEqual(@as(u8, 0x01), @as(u8, @bitCast(state.modifiers)));
+            try std.testing.expect(try state.applyKeyboardEvent(left, 0xe0, false));
+        } else {
+            try std.testing.expect(try state.applyKeyboardEvent(left, 0xe0, false));
+            try std.testing.expectEqual(@as(u8, 0x10), @as(u8, @bitCast(state.modifiers)));
+            try std.testing.expect(try state.applyKeyboardEvent(right, 0xe4, false));
+        }
+        try std.testing.expectEqual(@as(u8, 0), @as(u8, @bitCast(state.modifiers)));
+    }
+}
+
+test "tap-hold alias and raw modifier share the real report state" {
+    const TapHold = @import("TapHold.zig");
+    const Sink = struct {
+        state: *Self,
+        fn emit(ctx: ?*anyopaque, event: TapHold.Event) void {
+            const sink: *@This() = @ptrCast(@alignCast(ctx.?));
+            _ = sink.state.applyKeyboardEvent(event.owner, @intCast(event.usage), event.pressed) catch unreachable;
+        }
+    };
+    var owners: KeyOwnership.Set = .{};
+    var state: Self = .{};
+    var sink: Sink = .{ .state = &state };
+    var engine = TapHold.init(.{ .src_usage = 0x2b, .tap_usage = 0x2b, .hold = .{ .hid_usage = 0xe0 } }, Sink.emit, &sink);
+    const physical_ctrl: KeyOwnership.Owner = .{ .source_usage = 0xe0 };
+    const raw_tab: KeyOwnership.Owner = .{ .source_usage = 0x2b };
+    const alias: KeyOwnership.Owner = .{ .source_usage = 0x04 };
+    try std.testing.expect(try state.applyKeyboardEvent(physical_ctrl, 0xe0, true));
+    const down = (try owners.routeInput(raw_tab, 0x2b, true, true)).?;
+    _ = engine.feed(.{ .usage_page = 7, .usage = 0x2b, .pressed = true, .owner = down });
+    _ = engine.timerFired();
+    try std.testing.expectEqual(@as(?KeyOwnership.Owner, null), try owners.routeInput(alias, 0x2b, true, true));
+    try std.testing.expectEqual(@as(?KeyOwnership.Owner, null), try owners.routeInput(raw_tab, 0x2b, false, true));
+    try std.testing.expect(!(try state.applyKeyboardEvent(physical_ctrl, 0xe0, false)));
+    try std.testing.expect(state.modifiers.left_control);
+    const up = (try owners.routeInput(alias, 0x2b, false, true)).?;
+    _ = engine.feed(.{ .usage_page = 7, .usage = 0x2b, .pressed = false, .owner = up });
+    try std.testing.expect(!state.modifiers.left_control);
+    try std.testing.expectEqual(@as(usize, 0), state.owners.len);
 }

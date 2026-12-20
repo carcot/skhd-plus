@@ -39,7 +39,7 @@ run with `--experimental-app-scoped-rules` on a separate `--socket-path`, and
 the agent must use that socket with `--grabber-socket`. A plain
 `skhd --install-service` does not enable this feature. The bundled app contains
 both binaries; see [fork setup and limitations](docs/FORK_RELEASE.md) before
-installing it. The [Apple Silicon ReleaseSafe pre-release](https://github.com/carcot/skhd-plus/releases/tag/appscope-0.2.1.1) is signed with an Apple Development certificate, not notarized, and has not had a physical-keyboard test. This fork still depends on the Karabiner DriverKit virtual-HID component, though Karabiner's keyboard-owning user agents can be disabled.
+installing it. The [Apple Silicon ReleaseSafe pre-release](https://github.com/carcot/skhd-plus/releases/tag/appscope-0.2.1.2) is signed with an Apple Development certificate, not notarized, and has not had a physical-keyboard test. This fork still depends on the Karabiner DriverKit virtual-HID component, though Karabiner's keyboard-owning user agents can be disabled.
 
 ## v0.2.0 — Hotkey sequences
 
@@ -119,11 +119,11 @@ See [skhd-grabber](#skhd-grabber-caps_lock-class-tap-hold) below for the full ar
 
 ### Fork pre-release
 
-The only published fork artifact is the [Apple Silicon ReleaseSafe `skhd.app` ZIP](https://github.com/carcot/skhd-plus/releases/tag/appscope-0.2.1.1). It includes `skhd` and `skhd-grabber`. It is **not** an Intel build, Homebrew cask, notarized installer, or automatic migration of a working keyboard setup. Download and inspect it with:
+The latest published fork artifact is the [Apple Silicon ReleaseSafe `skhd.app` ZIP](https://github.com/carcot/skhd-plus/releases/tag/appscope-0.2.1.2). It includes `skhd` and `skhd-grabber`. It is **not** an Intel build, Homebrew cask, notarized installer, or automatic migration of a working keyboard setup. Download and inspect it with:
 
 ```bash
-gh release download appscope-0.2.1.1 --repo carcot/skhd-plus --pattern '*-arm64-ReleaseSafe.zip'
-unzip -l skhd-carcot-appscope-0.2.1.1-arm64-ReleaseSafe.zip
+gh release download appscope-0.2.1.2 --repo carcot/skhd-plus --pattern '*-arm64-ReleaseSafe.zip'
+unzip -l skhd-carcot-appscope-0.2.1.2-arm64-ReleaseSafe.zip
 ```
 
 Do not overwrite a running `/Applications/skhd.app` or enable a second grabber just to try the ZIP. Read [fork setup and limitations](docs/FORK_RELEASE.md) and arrange a rollback before changing keyboard ownership. `skhd --install-service` alone starts the ordinary service; it does not enable the experimental app-scoped path.

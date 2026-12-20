@@ -1444,3 +1444,114 @@
   LaunchAgent. Do not run `--start-service` alongside the manual job or
   replace the app with a self-signed build. The login-time restart is
   configured but has not yet been tested by logging out or rebooting.
+
+
+## 2026-12-19 — Rex six-modifier input design
+
+Documented the opt-in user-agent design and staged acceptance gates in [docs/REX_EMACS_MODIFIERS_DESIGN.md](docs/REX_EMACS_MODIFIERS_DESIGN.md). Architecture and independent review identified source-to-carrier ordering, sided/Fn observation, consumer identity, event ownership, at-most-once delivery, and an in-band PTY alternative. Incorporated the findings. Checked document structure and review coverage. No source, service, build or physical-input changes during this documentation task.
+
+
+## 2026-12-19 — Gemini review of Rex modifier design
+
+Revised [docs/REX_EMACS_MODIFIERS_DESIGN.md](docs/REX_EMACS_MODIFIERS_DESIGN.md) after Gemini and architect review. Verified Boolean modifier aggregation and source loss in KbState/TapHold, pre-tap-hold Fn/F-row handling, insertion/reinjection primitives, and the live Rex Escape rule. Promoted native Rex support and nested PTY mode-virtualization experiments; retired a generic synthetic carrier. Added source ownership, gated Fn marker, Command collision policy and consumer/negotiation acceptance gates. Documentation structure and whitespace verified. No code, service, build or physical-input changes in this revision.
+
+
+## 2026-12-19 — Second Gemini review of Rex modifier design
+
+Revised [docs/REX_EMACS_MODIFIERS_DESIGN.md](docs/REX_EMACS_MODIFIERS_DESIGN.md) after second Gemini and independent architect review. Verified Kitty separate screen stacks, single-keyboard app-scoped guard and vendor-page Fn bypass of TapHold. Made screen/reset barrier and wire-versus-tracked reconciliation explicit, moved Command and F24/destination feasibility to Stage A, rejected asynchronous lease as sufficient for live Fn routing, specified marker repeat and tap/hold ordering, and distinguished unit multi-owner tests from live single-device scope. Checked documentation structure and whitespace. No functionality, service or build changes.
+
+
+## 2026-12-19 — Left Command Meta clarification
+
+Carl specified only Left Command as Emacs Meta. Revised the Rex modifier design to preserve existing Right Command behavior and require Stage A evidence for sided Command delivery and Left Command interception. Documentation checked; no keyboard or code changes.
+
+
+## 2026-12-19 — Third Gemini review and preliminary Rex Stage A
+
+Revised [docs/REX_EMACS_MODIFIERS_DESIGN.md](docs/REX_EMACS_MODIFIERS_DESIGN.md): restrict initial marker trial to eager unbuffered rules, require FIFO for buffered policies, define unbound Right Command policy pending Carl's consent, and subject an upstream Left Command marker to the same gates. Independent architect verified the counterexamples. Rex 1.0.1 accepted flags 31, separately initialized alternate flags 0 for 47/1047/1049, and restored main 31. Six injected CSI-u sequences arrived intact. Disposable Emacs 30.2 and upstream temporary kkp 0.4 decoded all six modifiers after disabling the built-in iso-transl A-x translation in that test only (default A-x yielded multiplication sign). Verified probe syntax and load. Rex.app remote control disabled; physical test session created and user asked to select it manually. Physical sided modifiers, Command interception, Fn/F24, and focus remain unverified. No source, live remap, or user Emacs configuration changes.
+
+
+## 2026-12-20 — GLM review: five modifiers first, implementation paused
+
+Updated [docs/REX_EMACS_MODIFIERS_DESIGN.md](docs/REX_EMACS_MODIFIERS_DESIGN.md) and split [docs/REX_HYPER_DESIGN.md](docs/REX_HYPER_DESIGN.md). GLM and architect confirmed upstream kkp flags 1/4 and ignored event-type subfield; defined press/repeat/release transform and worked trace, moved an Emacs-side receiver spike ahead of conditional PTY fallback, and made independent ownership defect track explicit. Promoted Stage A physical go/no-go and Right Command approval, defined neutral explicit rearm and deferred Hyper independently. Recorded current Rex Shift+Enter binding to plain Enter as a separate conflict. Physical Stage A remains incomplete. Carl explicitly paused programming: no code, configuration, service, build or physical tests were performed in this revision. Checked documentation links, syntax/structure and whitespace.
+
+
+## 2026-12-20 — GLM follow-up review and Rex shortcut desk check
+
+Verified published Rex config generation 3 after the separately authorized Shift+Enter removal/reload. Connected Mac client keymap reports Ctrl+V paste, Cmd+Left/Right tab move, Alt+Cmd+Left/Right previous/next tab, and no Shift+Enter override. Updated [docs/REX_EMACS_MODIFIERS_DESIGN.md](docs/REX_EMACS_MODIFIERS_DESIGN.md) after architect consultation: limited stock-kkp baseline, scoped iso-transl Alt prerequisite, wire-visible clear-state recovery, reachable unmodified probe rearm, optional legacy C-g coordinated mode switching, and conditional PTY appendix. A stale-side contradiction still disarms rather than translate the affected chord; clear aggregate bits alone cannot prove physical neutrality or absence of other lost events. No further source, configuration, service or physical tests during this review. Document checks passed; physical Stage A remains pending.
+
+
+## 2026-12-20 — Final GLM editorial and recovery review
+
+Revised [docs/REX_EMACS_MODIFIERS_DESIGN.md](docs/REX_EMACS_MODIFIERS_DESIGN.md) after targeted architect consultation. Corrected malformed appendix heading/indentation, noted Control binding intercepts both C-v and s-v, clarified Alt/dead-key conflicts, and specified precise stale-side recovery: clear the affected family and permit only a fresh trusted press with both sided families clear and other state verified, then require explicit neutral rearm. Other contradictions discard/disarm; aggregate masks cannot prove a still-set family's side after a lost side swap. Added measurement of mismatch/drop/rearm frequency. No programming, configuration or physical tests performed. Document checks passed; further work awaits physical Stage A and explicit authorization.
+
+
+## 2026-12-20 — Final Markdown structure correction
+
+Restored the three-item input protocol list before the wire-state subsection and normalized blank lines in the PTY appendix. Independently reproduced the formatting defect, then verified actual Pandoc CommonMark and Markdown ASTs: the input protocol header is followed by one three-item ordered list and the H3 wire-state heading; all ATX source headings parse in order. No technical content or implementation changes. Design frozen pending physical Stage A and Carl’s authorization.
+
+
+## 2026-12-20 — Gemini input-loop review
+
+Revised [docs/REX_EMACS_MODIFIERS_DESIGN.md](docs/REX_EMACS_MODIFIERS_DESIGN.md) after independent architect verified Emacs low-level readers bypass input-decode-map and key-translation-map is global. The nested PTY returns to first adapter after native Rex; dedicated Emacs process only. Defined OFF, FILTERING/disarmed and ARMED transport states, measured Rex self-bit convention and manual rearm scope; Kitty specifies post-transition bits. Added low-level reader and input-pending/redisplay acceptance tests. Verified document heading/list structure with Pandoc Markdown and CommonMark and whitespace. No implementation, configuration or physical tests. Stage A actual keyboard input remains pending.
+
+
+## 2026-12-20 — Associated text and visible disarmed mode
+
+After Gemini and independent architect review, required all outer flags 31 for the PTY adapter, including associated-text flag 16, with actual committed-text and functional-key probes. Clarified pure text handling versus modifier-state evidence and visible disarmed quarantine with an independent rearm/exit path to prevent accidental stock Emacs commands. Removed retired carrier phrasing. Pandoc Markdown and CommonMark AST checks passed; no code, config, service or physical test changes. Physical Stage A remains the next step.
+
+
+## 2026-12-20 — Stage A physical input probe
+
+Carl performed requested physical tests in a disposable Rex raw reader. Flags 31 and independent screen stacks reconfirmed. Plain x `CSI 120;;120u`, Shift+x `CSI 120:88;2;88u`, Shift 57441/57447 and repeat event type 2 verified. Caps hold Right Ctrl 57448 and Tab hold Left Ctrl 57442 each reported distinct down/up. Both held reported both downs and Ctrl+x, then duplicate Left Ctrl down `CSI 57442;5u`, Right Ctrl up `CSI 57448;1:3u`, no corresponding Left Ctrl up. Left/right Command 57444/57450 each reported Super+x but no x release. Option+x reported Left Alt 57443, `CSI 120;3u` and releases. Fn+x was identical to plain x in the requested test order. Shift+Enter `CSI 13;2u` / `CSI 13;2:3u` verified removed custom binding. Probe restored flags and termios.
+
+Architect independently checked raw bytes and recommended follow-up overlap test in both release orders (x, release one side, y, release other, z), and Command/x release order. Cause unverified; merged modifier direction inference is plausible, and the known same-output KbState defect does not alone explain loss of opposite-side identity. No generic toggle heuristic or Stage B go-ahead. User asked if they are available for the follow-up. Frozen designs unchanged; no programming or live configuration changes.
+
+
+## 2026-12-20 — Prompted Stage A overlap follow-up
+
+Carl completed all five prompted tests. In each three Control overlap tests, including both release orders, the first released side sent a fresh press (57448;5u or 57442;5u), subsequent y was 121;5u regardless of the remaining side, and final release cleared the aggregate. Both Command tests sent distinct sided down/up but two 120;9u presses and no x releases. Plain z/Return releases arrived, and terminal flags and attributes restored on completion. Architect confirmed no-go under existing acceptance: a side-toggle heuristic relies on unproved no-loss/no-duplicate assumptions. Cause remains unverified at the terminal boundary; report minimal reproduction to Rex or separately localize against pre-Rex input/another terminal. Frozen designs unchanged, no programming/config changes.
+
+
+## 2026-12-20 — Source-aware grabber ownership correctness
+
+Carl authorized skhd-only programming, leaving Rex/Emacs translation out. Architect confirmed the raw-source and final-report boundaries, and independent review identified a device-recognition transition regression and existing Fn/F-row routing risk. Implemented bounded distinct-owner tracking, coalesced aliases before shared tap/hold routing, retained buffered/synthetic ownership, cleared keyboard ownership across seize teardown, latched physical input routes and preserved final-release behavior. Corrected route change on unknown→known scoped input; safely disable capture on matching metadata loss while a mapped source is held. Regression tests verify virtual Control bits independently, including both sides held and either release order.
+
+Baseline Zig 0.16.0 `zig build test`: 742/747 passed, 4 skipped, one existing `Hotload.test.hotload file watching` failure. After changes: `zig build` passed, `zig build test` 778/783 passed, 4 skipped, same Hotload failure. TapHold and owner-set focused tests passed. `zig fmt --check` and `git diff --check` passed. Toolchain archive verified against official Zig checksum and builds isolated in a temporary output/cache. Live remap and keyboard services were not changed. Designs remain frozen.
+
+Karabiner research: v16.3.0 fixed a closely analogous CGEventTap left/right modifier bug by testing side-specific NX device masks instead of aggregate family mask. Its modifier_flag_manager separately tracks active modifier records and the key_event_dispatcher tracks emitted modifiers; skhd now likewise distinguishes source ownership and emitted report state. The previous opposite-side Rex wire observation is consistent with a software aggregate-mask classification error, not yet localized to a component.
+
+https://github.com/pqrs-org/Karabiner-Elements/commit/35ac6caace105e016ea6f5ac6a3363ad77a783f4
+
+https://github.com/pqrs-org/Karabiner-Elements/releases/tag/v16.3.0
+
+https://github.com/pqrs-org/Karabiner-Elements/blob/v16.3.0/src/share/modifier_flag_manager.hpp
+
+https://github.com/pqrs-org/Karabiner-Elements/blob/v16.3.0/src/share/manipulator/manipulators/post_event_to_virtual_devices/key_event_dispatcher.hpp
+
+
+## 2026-12-20 — Guarded deployment of ownership correction
+
+Carl explicitly authorized installing the corrected grabber. Built ReleaseSafe in a temporary prefix, copied existing development bundle metadata, signed with the same Apple Development identity and designated requirement, verified strict/deep signature and non-opening match probe (one built-in keyboard). Root-private previous bundle backup hash b515e0a97e81e18b12e94f8e659f8d4bb9d9ed8213c2adfdeb5b00d7aadfa707; signed candidate hash 38ce1202d8750b71111f45a1b24dcd448ad910a6dd70d658a620836b983c6a65. Armed independent launchd watchdog with 15-minute rollback and atomically swapped complete bundles; restarted only root grabber. Fresh PID 44954, installed hash matched, custom socket status 5 OK, existing remap agent PID 62578 reconnected and acknowledged all 26 rules. Carl confirmed ordinary typing; the prompted test confirmed the same-output physical Left Control+Tab hold survives either first release (y remained Ctrl, final release then plain z). Canceled and verified rollback job absent. Test 1 tap-only was skipped; user requested a separate prompted check. No Rex or Emacs adapter changes. The opposite-side release issue remains a separate unlocalized observation.
+
+
+Follow-up missed tap test: a session-picker Return release initially advanced the disposable probe before the user could start. Updated the temporary diagnostic to require the actual three test keys and a matching Return press/release. Carl then produced Escape 27 down/up from Caps Lock, Tab 9 down/up from Tab, and plain x with associated text and matching up. Test completed and restored terminal flags/attributes. Both same-output overlap tests and tap-only acceptance now verified on the installed grabber.
+
+
+Post-deployment opposite-Control recheck: Carl completed one prompted Rex test using the installed corrected grabber. Caps→Tab both down (57448;5u, 57442;5u), x press/release, release Caps first yielded another 57448;5u press, y retained Ctrl, release Tab emitted 57442;1:3u, and z was plain. The original wire anomaly reproduces on the corrected build. This isolates it from the repaired same-output ownership bug but does not localize the responsible component. Probe restored terminal flags/attributes. No configuration changes.
+
+## 2026-12-20 — Keyboard investigation handoff
+
+Created [docs/KEYBOARD_HANDOFF.md](docs/KEYBOARD_HANDOFF.md) recording the live configuration, ownership correction, build and installation evidence, exact remaining opposite-side Control trace, Karabiner sided-mask precedent, source predictions and next diagnostic steps. Independently checked the retained physical logs and installed binary hash. The outgoing live HID reports have not yet been measured. The frozen terminal/Emacs designs remain deferred. No source, configuration or service changes during this documentation task.
+
+## 2026-12-20 — Live localization of opposite-side Control anomaly
+
+Carl completed the Caps-first overlap test with a passive virtual-HID report observer and annotated-session CGEvent tap. The Control report bits transitioned 0x10 → 0x11 → 0x01 → 0x00, and the sided CG flags for Release Caps (keycode 62) were 0x40001: left Control held, right Control released. Rex 1.0.1 nevertheless emitted the repeated CSI 57448;5u press in place of CSI 57448;5:3u. The architect independently verified the trace and localized the defect downstream of the annotated-session tap, with aggregate-direction classification a plausible cause. The exact terminal implementation is unconfirmed. The disposable probe restored flags and terminal attributes; the observer was stopped. The original grabber hash and PIDs were verified. No implementation, installation or configuration changes. The evidence and defect reproduction are in the updated keyboard handoff.
+
+## 2026-12-20 — Remaining physical modifier delivery
+
+Carl performed a passive live modifier test. The clean individual-key sequence showed Left Shift 0x02, Left Option 0x04, Left Command 0x08 and Right Command 0x80, each clearing on release. Annotated-session events identified each key correctly. Fn/Globe independently appeared as usage 3 in Top Case report 3 and macOS keycode 63 with SecondaryFn 0x800000; both cleared on release. The Fn+x trial yielded x in the terminal, but this observer did not capture base-key event flags. Architect verified the existing vendor-page forwarding path and the absence of an independent HID Hyper bit. A native Rex Fn-to-Kitty-Hyper mapping is needed. No code, configuration or installed-bundle change. Evidence in the keyboard handoff.
+
+## 2026-12-20 — skhd+ ownership release preparation
+
+Re-ran the complete Zig 0.16.0 test suite in a fresh isolated cache: 778/783 passed, four skipped and the same baseline Hotload.test.hotload file watching failure. Zig format and whitespace checks passed. Independent review identified no release-blocking regression in the single-keyboard owner/route path. Updated the fork's release documentation for appscope-0.2.1.2, an Apple Silicon ReleaseSafe preview. The release build is separate from the installed development grabber; the existing local keyboard installation is preserved. The fork tag distinguishes this release from upstream's 0.2.1 base version.
