@@ -1,10 +1,10 @@
-# Keyboard remapping handoff — 2026-12-20
+# Keyboard remapping handoff — 2026-12-27
 
 ## Scope and current status
 
 Carl wants skhd+ to handle keyboard input correctly. The longer-term goal is all six Emacs modifiers in Rex with a simple configuration. After extensive design review and physical testing, Carl narrowed programming to skhd correctness, leaving terminal encoding and Emacs integration to their respective components.
 
-The skhd ownership correction is implemented, installed and physically tested. A separate opposite-side Control release anomaly remains reproducible in Rex. Live observations confirm correct virtual HID and macOS sided transitions in the Caps-first sequence. Ordinary typing and the tested taps and same-output modifier holds work. Preserve the working installation. The next step is a Rex-side investigation of standalone modifier direction. There is a close precedent for a software modifier-direction error and no evidence establishing a physical keyboard defect.
+The skhd ownership correction is implemented, installed and physically tested. The opposite-side Control release anomaly below was reproduced while Tab-hold supplied Left Control; that Tab remap has since been removed. Live observations from that test confirmed correct virtual HID and macOS sided transitions in the Caps-first sequence. Ordinary typing and the tested taps and same-output modifier holds worked at that time. Preserve the working installation. If two-sided Control chords are restored later, investigate Rex's standalone modifier direction before relying on them. There is no evidence establishing a physical keyboard defect.
 
 ## Workspace and configuration
 
@@ -12,14 +12,14 @@ The skhd ownership correction is implemented, installed and physically tested. A
 
 https://github.com/carcot/skhd-plus
 
-The installed grabber includes the ownership correction committed in 63b25a8. The later Rex tap change requires only a configuration reload.
+The installed grabber includes the ownership correction committed in 63b25a8. The removal of Tab remaps was applied through a configuration reload, without replacing the grabber bundle.
 
-The live configuration has 26 rules, including two built-in-keyboard Rex-specific rules, app identifier com.superlogical.rex. Carl clarified that there is one physical Control key. Caps Lock generates the other Control side.
+The live configuration has 17 rules, including one built-in-keyboard Rex-specific Caps Lock rule, app identifier com.superlogical.rex. Carl clarified that there is one physical Control key. Caps Lock generates the other Control side. Tab has no remap rule.
 
 | Physical key | Rex tap | Hold / desired Emacs meaning |
 |---|---|---|
 | Caps Lock | F20 | Right Control, C- |
-| Tab | Escape | Left Control, s- |
+| Tab | Native Tab | Native Tab; no modifier remap |
 | Physical Control | Native Control | Left Control, s- |
 | Left Command | Existing behavior | Meta, M- |
 | Right Command | Existing behavior | Preserve UI shortcuts |
@@ -27,7 +27,7 @@ The live configuration has 26 rules, including two built-in-keyboard Rex-specifi
 | Shift | Existing behavior | Shift, S- |
 | Fn/Globe | Existing behavior | Hyper, H- (future) |
 
-Tap and release Caps Lock, then press a configured letter for YabaiSpaces. YabaiSpaces consumes F20 directly. Tapping Tab sends Escape throughout Rex, including terminal Emacs. Holding either key still selects its Control side. The native Emacs and Portacle passthrough rules remain unchanged.
+Tap and release Caps Lock, then press a configured letter for YabaiSpaces. YabaiSpaces consumes F20 directly. Tab now passes through as a normal Tab in Rex and other terminals; holding it no longer selects Left Control. Caps Lock hold still selects Right Control in Rex. The native Emacs and Portacle Caps Lock passthrough rules remain unchanged.
 
 To reproduce the remap file, copy the [tracked configuration](KARABINER_MIGRATION.skhdrc) from the device declaration onward. The first four shortcuts belong to the separate high-level service.
 
@@ -99,7 +99,9 @@ The ordinary daemon uses a manual user LaunchAgent with label com.jackielii.skhd
 
 Carl confirmed ordinary typing. Before the Rex tap change, the prompted Rex reader verified Caps Lock tap as Escape, Tab tap as Tab, and plain x, each with press and release. Holding physical Control plus Tab, in both tested press/release orders, emitted exactly one Left Control press, Ctrl+x and Ctrl+y while one source remained held, a final Left Control release, and plain z. The installed ownership correction is verified for these formerly colliding sources.
 
-## Remaining opposite-side Control anomaly
+## Historical opposite-side Control anomaly
+
+The following observations used the removed Tab-hold rule. They do not describe a currently configured Tab behavior.
 
 Caps Lock hold (Right Control) plus Tab hold (Left Control) produces distinct initial presses. Releasing the first side while the other remains held generates a second press of the released side in Rex. The final side's release is correct and ordinary typing resumes. This happened before the ownership correction, and again on the installed corrected build.
 

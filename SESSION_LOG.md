@@ -1563,3 +1563,9 @@ The Rex override intercepted the built-in Caps Lock tap and sent Escape, so Yaba
 The tracked migration configuration now includes both Rex rules. Extract only the section beginning with the device declaration for the remap agent. No binary changes are needed.
 
 Before installation, the installed skhd agent parsed both the original and candidate configurations against an isolated test socket. Its 26 outgoing rules matched field for field except for the Rex taps. Caps Lock changed from HID 0x29 to 0x6F and Tab from 0x2B to 0x29. The test socket closed after reading each rule set, before the agent could enable an event tap. Physical keys were not tested.
+
+## 2026-12-27 — Make Tab a native key again
+
+Carl requested removal of Tab-tap handling so Tab behaves as Tab. The active remap file and the tracked migration config each contained nine app-scoped Tab tap/hold rules: eight tapped Tab and one (Rex) tapped Escape, while all nine held Left Control. Removed all nine complete rules from both files. Caps Lock, Right Command, Right Shift, Right Option and high-level shortcut rules were preserved.
+
+Before changing the live file, saved an exact backup and parsed the 17-rule candidate against an isolated missing socket; the agent exited before enabling input capture. After installation, the same parser check accepted the live file. Sent SIGUSR1 only to the existing remap agent; it remained PID 62578 and logged successful forwarding and acknowledgement of 17 rules from the existing grabber. The tracked config independently parsed with 17 rules. The ordinary high-level skhd and root grabber were not restarted. Physical Tab behavior is awaiting Carl's check.

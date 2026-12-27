@@ -93,69 +93,6 @@ cmd - 0x2F : /Applications/YabaiSpaces.app/Contents/MacOS/YabaiIndicator space n
 .remap caps_lock [device builtin] [app "org.gnu.Emacs"] : passthrough
 .remap caps_lock [device builtin] [app "org.shirakumo.portacle"] : passthrough
 
-.remap tab [device builtin] [app "com.apple.Terminal"] {
-    tap: tab
-    hold: lctrl
-    timeout: 500ms
-    permissive_hold: off
-    hold_on_other_key_press: on
-}
-.remap tab [device builtin] [app "com.github.wez.wezterm"] {
-    tap: tab
-    hold: lctrl
-    timeout: 500ms
-    permissive_hold: off
-    hold_on_other_key_press: on
-}
-.remap tab [device builtin] [app "com.googlecode.iterm2"] {
-    tap: tab
-    hold: lctrl
-    timeout: 500ms
-    permissive_hold: off
-    hold_on_other_key_press: on
-}
-.remap tab [device builtin] [app "com.mitchellh.ghostty"] {
-    tap: tab
-    hold: lctrl
-    timeout: 500ms
-    permissive_hold: off
-    hold_on_other_key_press: on
-}
-.remap tab [device builtin] [app "com.superlogical.rex"] {
-    tap: escape
-    hold: lctrl
-    timeout: 500ms
-    permissive_hold: off
-    hold_on_other_key_press: on
-}
-.remap tab [device builtin] [app "co.zeit.hyperterm"] {
-    tap: tab
-    hold: lctrl
-    timeout: 500ms
-    permissive_hold: off
-    hold_on_other_key_press: on
-}
-.remap tab [device builtin] [app "co.zeit.hyper"] {
-    tap: tab
-    hold: lctrl
-    timeout: 500ms
-    permissive_hold: off
-    hold_on_other_key_press: on
-}
-.remap tab [device builtin] [app "io.alacritty"] {
-    tap: tab
-    hold: lctrl
-    timeout: 500ms
-    permissive_hold: off
-    hold_on_other_key_press: on
-}
-.remap tab [device builtin] [app "net.kovidgoyal.kitty"] {
-    tap: tab
-    hold: lctrl
-    timeout: 500ms
-    permissive_hold: off
-    hold_on_other_key_press: on
-}
 
 .remap rcmd [device builtin] {
     tap: f19
